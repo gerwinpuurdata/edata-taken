@@ -10,6 +10,7 @@ export interface Task {
   title: string
   description: string | null
   jiraKey: string | null
+  sprint: string
   status: TaskStatus
   position: number
   createdAt: string
@@ -30,6 +31,7 @@ export function useTasksDatabase() {
       title TEXT NOT NULL,
       description TEXT,
       jira_key TEXT,
+      sprint TEXT NOT NULL DEFAULT '26-16',
       status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo', 'in_progress', 'on_hold', 'done')),
       position INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -37,6 +39,11 @@ export function useTasksDatabase() {
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_status_position ON tasks(status, position);
   `)
+
+  const columns = database.prepare('PRAGMA table_info(tasks)').all() as { name: string }[]
+  if (!columns.some(column => column.name === 'sprint')) {
+    database.exec("ALTER TABLE tasks ADD COLUMN sprint TEXT NOT NULL DEFAULT '26-16'")
+  }
   return database
 }
 
@@ -50,6 +57,7 @@ export function mapTask(row: Record<string, unknown>): Task {
     title: String(row.title),
     description: row.description ? String(row.description) : null,
     jiraKey: row.jira_key ? String(row.jira_key) : null,
+    sprint: String(row.sprint || '26-16'),
     status: row.status as TaskStatus,
     position: Number(row.position),
     createdAt: String(row.created_at),
