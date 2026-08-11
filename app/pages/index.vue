@@ -1,0 +1,271 @@
+<script setup lang="ts">
+type TaskStatus = 'todo' | 'in_progress' | 'on_hold' | 'done'
+
+interface Task {
+  id: string
+  title: string
+  description: string | null
+  jiraKey: string | null
+  status: TaskStatus
+  position: number
+  createdAt: string
+  updatedAt: string
+}
+
+interface TaskForm {
+  title: string
+  description: string
+  jiraKey: string
+}
+
+const columns: { id: TaskStatus, name: string, hint: string, dot: string, badge: string }[] = [
+  { id: 'todo', name: 'Todo', hint: 'Nog op te pakken', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-700' },
+  { id: 'in_progress', name: 'Bezig', hint: 'In uitvoering', dot: 'bg-primary-500', badge: 'bg-primary-100 text-primary-700' },
+  { id: 'on_hold', name: 'On hold', hint: 'Wacht op actie', dot: 'bg-amber-400', badge: 'bg-amber-100 text-amber-800' },
+  { id: 'done', name: 'Klaar', hint: 'Afgerond', dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800' },
+]
+
+const { data: tasks, refresh } = await useAsyncData<Task[]>('tasks', () => $fetch('/api/tasks'), {
+  default: () => [],
+})
+
+const isModalOpen = ref(false)
+const editingTask = ref<Task | null>(null)
+const isSaving = ref(false)
+const errorMessage = ref('')
+const search = ref('')
+const draggedTaskId = ref<string | null>(null)
+const activeDropColumn = ref<TaskStatus | null>(null)
+const form = reactive<TaskForm>({ title: '', description: '', jiraKey: '' })
+
+const visibleTasks = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return tasks.value
+  return tasks.value.filter(task =>
+    [task.title, task.description, task.jiraKey].some(value => value?.toLowerCase().includes(query)),
+  )
+})
+
+function tasksForColumn(status: TaskStatus) {
+  return visibleTasks.value.filter(task => task.status === status)
+}
+
+function resetForm() {
+  form.title = ''
+  form.description = ''
+  form.jiraKey = ''
+  errorMessage.value = ''
+}
+
+function createTask() {
+  editingTask.value = null
+  resetForm()
+  isModalOpen.value = true
+}
+
+function editTask(task: Task) {
+  editingTask.value = task
+  form.title = task.title
+  form.description = task.description || ''
+  form.jiraKey = task.jiraKey || ''
+  errorMessage.value = ''
+  isModalOpen.value = true
+}
+
+function closeModal() {
+  if (isSaving.value) return
+  isModalOpen.value = false
+  editingTask.value = null
+  resetForm()
+}
+
+async function saveTask() {
+  if (!form.title.trim()) {
+    errorMessage.value = 'Geef de taak een titel.'
+    return
+  }
+
+  isSaving.value = true
+  errorMessage.value = ''
+  try {
+    if (editingTask.value) {
+      await $fetch(`/api/tasks/${editingTask.value.id}`, {
+        method: 'PATCH',
+        body: { ...form },
+      })
+    } else {
+      await $fetch('/api/tasks', { method: 'POST', body: { ...form } })
+    }
+    await refresh()
+    closeModal()
+  } catch (error: any) {
+    errorMessage.value = error?.data?.statusMessage || 'Opslaan is niet gelukt. Probeer het opnieuw.'
+  } finally {
+    isSaving.value = false
+  }
+}
+
+async function moveTask(task: Task, status: TaskStatus) {
+  if (task.status === status) return
+  try {
+    await $fetch(`/api/tasks/${task.id}`, { method: 'PATCH', body: { status } })
+    await refresh()
+  } catch {
+    errorMessage.value = 'Verplaatsen is niet gelukt.'
+  }
+}
+
+async function deleteTask(task: Task) {
+  if (!window.confirm(`Weet je zeker dat je “${task.title}” wilt verwijderen?`)) return
+  try {
+    await $fetch(`/api/tasks/${task.id}`, { method: 'DELETE' })
+    await refresh()
+  } catch {
+    errorMessage.value = 'Verwijderen is niet gelukt.'
+  }
+}
+
+function startDrag(event: DragEvent, id: string) {
+  draggedTaskId.value = id
+  event.dataTransfer?.setData('text/plain', id)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+function endDrag() {
+  draggedTaskId.value = null
+  activeDropColumn.value = null
+}
+
+async function dropOnColumn(event: DragEvent, status: TaskStatus) {
+  event.preventDefault()
+  const id = draggedTaskId.value || event.dataTransfer?.getData('text/plain')
+  endDrag()
+  const task = tasks.value.find(item => item.id === id)
+  if (task) await moveTask(task, status)
+}
+</script>
+
+<template>
+  <main class="min-h-screen bg-gray-100 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+    <div class="mx-auto max-w-[1680px]">
+      <header class="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div class="mb-2 flex items-center gap-2 text-sm font-medium text-primary-600">
+            <span class="flex size-6 items-center justify-center rounded-md bg-primary-600 text-xs font-bold text-white">E</span>
+            Edata workspace
+          </div>
+          <h1 class="text-3xl font-semibold tracking-tight text-gray-950 sm:text-4xl">Mijn taken</h1>
+          <p class="mt-2 text-gray-500">Houd je Jira-werk overzichtelijk, van idee tot afgerond.</p>
+        </div>
+
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label class="relative block">
+            <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>
+            <input v-model="search" class="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-gray-400 focus:border-primary-400 focus:ring-3 focus:ring-primary-100 sm:w-64" placeholder="Zoek taken...">
+          </label>
+          <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700 focus:outline-none focus:ring-3 focus:ring-primary-200" @click="createTask">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+            Nieuwe taak
+          </button>
+        </div>
+      </header>
+
+      <div class="mb-6 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm shadow-sm">
+        <p class="text-gray-500"><span class="font-semibold text-gray-800">{{ tasks.length }}</span> taken in je bord</p>
+        <p class="hidden items-center gap-1.5 text-gray-400 sm:flex"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 7V5a4 4 0 0 1 8 0v2M6 9h12l-1 11H7L6 9Z"/><path d="M9 13h6"/></svg> Sleep een kaart naar een kolom om de status te wijzigen</p>
+      </div>
+
+      <p v-if="errorMessage && !isModalOpen" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ errorMessage }}</p>
+
+      <section class="grid gap-5 xl:grid-cols-4">
+        <section
+          v-for="column in columns"
+          :key="column.id"
+          class="min-h-[380px] rounded-xl border p-3 transition-colors"
+          :class="activeDropColumn === column.id ? 'border-primary-300 bg-primary-50' : 'border-gray-200 bg-gray-50/70'"
+          @dragover.prevent="activeDropColumn = column.id"
+          @dragleave="activeDropColumn = null"
+          @drop="dropOnColumn($event, column.id)"
+        >
+          <div class="mb-3 flex items-center justify-between px-1 py-1">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="size-2.5 rounded-full" :class="column.dot" />
+                <h2 class="font-semibold text-gray-800">{{ column.name }}</h2>
+                <span class="rounded-md px-1.5 py-0.5 text-xs font-semibold" :class="column.badge">{{ tasksForColumn(column.id).length }}</span>
+              </div>
+              <p class="mt-1 pl-[18px] text-xs text-gray-400">{{ column.hint }}</p>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <article
+              v-for="task in tasksForColumn(column.id)"
+              :key="task.id"
+              draggable="true"
+              class="group cursor-grab rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md active:cursor-grabbing"
+              :class="draggedTaskId === task.id ? 'opacity-40' : ''"
+              @dragstart="startDrag($event, task.id)"
+              @dragend="endDrag"
+              @click="editTask(task)"
+            >
+              <div class="mb-3 flex items-start justify-between gap-3">
+                <span v-if="task.jiraKey" class="rounded-md bg-primary-50 px-2 py-1 text-[11px] font-bold tracking-wide text-primary-700">{{ task.jiraKey }}</span>
+                <span v-else class="text-xs text-gray-300">Geen Jira-key</span>
+                <button class="-mr-1 -mt-1 rounded-md p-1 text-gray-300 opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 focus:opacity-100" title="Taak verwijderen" @click.stop="deleteTask(task)">
+                  <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M9 6V4h6v2m-7 0 1 14h6l1-14"/></svg>
+                </button>
+              </div>
+              <h3 class="font-semibold leading-snug text-gray-800">{{ task.title }}</h3>
+              <p v-if="task.description" class="mt-2 line-clamp-2 text-sm leading-relaxed text-gray-500">{{ task.description }}</p>
+              <div class="mt-4 flex items-center justify-between border-t border-gray-100 pt-3" @click.stop>
+                <span class="text-xs text-gray-400">{{ column.name }}</span>
+                <select :value="task.status" class="cursor-pointer rounded border-0 bg-transparent py-0.5 pr-6 text-xs font-medium text-gray-500 outline-none focus:ring-2 focus:ring-primary-200" aria-label="Taakstatus" @change="moveTask(task, ($event.target as HTMLSelectElement).value as TaskStatus)">
+                  <option v-for="statusColumn in columns" :key="statusColumn.id" :value="statusColumn.id">{{ statusColumn.name }}</option>
+                </select>
+              </div>
+            </article>
+
+            <div v-if="!tasksForColumn(column.id).length" class="rounded-lg border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-400">
+              Laat hier een taak vallen
+            </div>
+          </div>
+        </section>
+      </section>
+    </div>
+
+    <div v-if="isModalOpen" class="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/35 p-0 sm:items-center sm:p-5" @mousedown.self="closeModal">
+      <section class="w-full max-w-lg rounded-t-2xl bg-white p-6 shadow-2xl sm:rounded-2xl" aria-modal="true" role="dialog">
+        <div class="mb-6 flex items-start justify-between gap-5">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.16em] text-primary-600">{{ editingTask ? 'Taak bewerken' : 'Nieuwe taak' }}</p>
+            <h2 class="mt-1 text-xl font-semibold text-gray-900">{{ editingTask ? 'Werk je taak bij' : 'Voeg een Jira-taak toe' }}</h2>
+          </div>
+          <button class="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Sluiten" @click="closeModal"><svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+
+        <form class="space-y-5" @submit.prevent="saveTask">
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">Titel <span class="text-red-500">*</span></span>
+            <input v-model="form.title" autofocus class="h-11 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none transition placeholder:text-gray-400 focus:border-primary-500 focus:ring-3 focus:ring-primary-100" placeholder="Bijv. Login-flow controleren">
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">Jira-key</span>
+            <input v-model="form.jiraKey" class="h-11 w-full rounded-lg border border-gray-300 px-3 font-mono text-sm uppercase outline-none transition placeholder:font-sans placeholder:normal-case placeholder:text-gray-400 focus:border-primary-500 focus:ring-3 focus:ring-primary-100" placeholder="Bijv. EDATA-123">
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">Notities</span>
+            <textarea v-model="form.description" rows="4" class="w-full resize-none rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none transition placeholder:text-gray-400 focus:border-primary-500 focus:ring-3 focus:ring-primary-100" placeholder="Context, acceptatiecriteria of een link..." />
+          </label>
+          <p v-if="errorMessage" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ errorMessage }}</p>
+          <div class="flex justify-end gap-3 border-t border-gray-100 pt-5">
+            <button type="button" class="h-10 rounded-lg px-4 text-sm font-semibold text-gray-600 transition hover:bg-gray-100" @click="closeModal">Annuleren</button>
+            <button type="submit" class="inline-flex h-10 items-center rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-60" :disabled="isSaving">
+              {{ isSaving ? 'Opslaan...' : editingTask ? 'Wijzigingen opslaan' : 'Taak toevoegen' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+</template>
