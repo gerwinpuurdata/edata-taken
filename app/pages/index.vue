@@ -208,22 +208,21 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 </script>
 
 <template>
-  <main class="min-h-screen bg-gray-100 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-    <div class="mx-auto max-w-[1680px]">
-      <header class="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+  <main class="min-h-screen bg-gray-100 max-h-screen overflow-hidden">
+    <div class="mx-auto max-w-[1680px] px-10 py-9">
+      <header class="mb-8 flex items-end justify-between gap-5">
         <div>
           <div class="mb-2 flex items-center gap-2 text-sm font-medium text-primary-600">
             <span class="flex size-6 items-center justify-center rounded-md bg-primary-600 text-xs font-bold text-white">E</span>
             Edata workspace
           </div>
-          <h1 class="text-3xl font-semibold tracking-tight text-gray-950 sm:text-4xl">Mijn taken</h1>
-          <p class="mt-2 text-gray-500">Houd je Jira-werk overzichtelijk, van idee tot afgerond.</p>
+          <h1 class="text-4xl font-semibold tracking-tight text-gray-950">Mijn taken</h1>
         </div>
 
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div class="flex items-center gap-3">
           <label for="sprint-filter" class="relative block">
             <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400">Sprint</span>
-            <select id="sprint-filter" v-model="selectedSprint" class="h-10 w-full appearance-none rounded-lg border border-gray-200 bg-white py-0 pl-14 pr-8 text-sm font-semibold text-gray-700 outline-none focus:border-primary-400 focus:ring-3 focus:ring-primary-100 sm:w-36">
+            <select id="sprint-filter" v-model="selectedSprint" class="h-10 w-36 appearance-none rounded-lg border border-gray-200 bg-white py-0 pl-14 pr-8 text-sm font-semibold text-gray-700 outline-none focus:border-primary-400 focus:ring-3 focus:ring-primary-100">
               <option v-for="sprint in sprints" :key="sprint" :value="sprint">{{ sprint }}</option>
             </select>
             <svg class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
@@ -231,7 +230,7 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
           <label for="task-search" class="relative block">
             <span class="sr-only">Zoek taken</span>
             <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>
-            <input id="task-search" v-model="search" class="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-gray-400 focus:border-primary-400 focus:ring-3 focus:ring-primary-100 sm:w-64" placeholder="Zoek taken...">
+            <input id="task-search" v-model="search" class="h-10 w-64 rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-gray-400 focus:border-primary-400 focus:ring-3 focus:ring-primary-100" placeholder="Zoek taken...">
           </label>
           <button type="button" class="inline-flex size-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition hover:border-primary-200 hover:text-primary-600 disabled:cursor-wait" :disabled="isRefreshing" title="Taken verversen" aria-label="Taken verversen" @click="refreshTasks">
             <svg class="size-4" :class="isRefreshing ? 'animate-spin' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg>
@@ -245,16 +244,16 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 
       <div class="mb-6 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm shadow-sm">
         <p class="text-gray-500"><span class="font-semibold text-gray-800">{{ visibleTasks.length }}</span> taken in sprint {{ selectedSprint }}</p>
-        <p class="hidden items-center gap-1.5 text-gray-400 sm:flex"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 7V5a4 4 0 0 1 8 0v2M6 9h12l-1 11H7L6 9Z"/><path d="M9 13h6"/></svg> Sleep een kaart naar een kolom om de status te wijzigen</p>
+        <p class="flex items-center gap-1.5 text-gray-400"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 7V5a4 4 0 0 1 8 0v2M6 9h12l-1 11H7L6 9Z"/><path d="M9 13h6"/></svg> Sleep een kaart naar een kolom om de status te wijzigen</p>
       </div>
 
       <p v-if="errorMessage && !isModalOpen" class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ errorMessage }}</p>
 
-      <section class="grid gap-5 xl:grid-cols-4">
+      <section class="grid grid-cols-4 gap-5">
         <section
           v-for="column in columns"
           :key="column.id"
-          class="min-h-95 rounded-xl border p-3 transition-colors"
+          class="min-h-95 rounded-xl border p-3 transition-colors max-h-180 h-full overflow-y-auto"
           :class="activeDropColumn === column.id ? 'border-primary-300 bg-primary-50' : 'border-gray-200 bg-gray-50/70'"
           @dragover.prevent="activeDropColumn = column.id"
           @dragleave="activeDropColumn = null"
@@ -314,8 +313,8 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
       </section>
     </div>
 
-    <dialog v-if="isModalOpen" open aria-labelledby="task-modal-title" class="fixed inset-0 z-50 flex h-screen w-screen max-w-none items-end justify-center bg-gray-950/35 p-0 sm:items-center sm:p-5" @click.self="closeModal" @cancel.prevent="closeModal">
-      <section class="w-full max-w-lg rounded-t-2xl bg-white p-6 shadow-2xl sm:rounded-2xl">
+    <dialog v-if="isModalOpen" open aria-labelledby="task-modal-title" class="fixed inset-0 z-50 flex h-screen w-screen max-w-none items-center justify-center bg-gray-950/35 p-5" @click.self="closeModal" @cancel.prevent="closeModal">
+      <section class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
         <div class="mb-6 flex items-start justify-between gap-5">
           <div>
             <p class="text-xs font-bold uppercase tracking-[0.16em] text-primary-600">{{ editingTask ? 'Taak bewerken' : 'Nieuwe taak' }}</p>
