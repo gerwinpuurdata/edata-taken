@@ -6,6 +6,7 @@ interface Task {
   title: string
   description: string | null
   jiraKey: string | null
+  link: string | null
   sprint: string
   status: TaskStatus
   position: number
@@ -17,7 +18,9 @@ interface TaskForm {
   title: string
   description: string
   jiraKey: string
+  link: string
   sprint: string
+  status: TaskStatus
 }
 
 const columns: { id: TaskStatus, name: string, hint: string, dot: string, badge: string }[] = [
@@ -36,24 +39,43 @@ const { data: tasks, refresh } = await useAsyncData<Task[]>('tasks', () => $fetc
 const isModalOpen = ref(false)
 const editingTask = ref<Task | null>(null)
 const isSaving = ref(false)
+const isRefreshing = ref(false)
 const errorMessage = ref('')
 const search = ref('')
 const selectedSprint = ref('26-16')
+const copiedTaskId = ref<string | null>(null)
 const draggedTaskId = ref<string | null>(null)
 const activeDropColumn = ref<TaskStatus | null>(null)
-const form = reactive<TaskForm>({ title: '', description: '', jiraKey: '', sprint: '26-16' })
+const form = reactive<TaskForm>({ title: '', description: '', jiraKey: '', link: '', sprint: '26-16', status: 'todo' })
+let refreshInterval: number | undefined
 
 const visibleTasks = computed(() => {
   const query = search.value.trim().toLowerCase()
   return tasks.value.filter(task =>
     task.sprint === selectedSprint.value
-      && (!query || [task.title, task.description, task.jiraKey].some(value => value?.toLowerCase().includes(query))),
+      && (!query || [task.title, task.description, task.jiraKey, task.link].some(value => value?.toLowerCase().includes(query))),
   )
 })
 
-onMounted(() => {
+async function refreshTasks() {
+  if (isRefreshing.value) return
+  isRefreshing.value = true
+  try {
+    await refresh()
+  } finally {
+    isRefreshing.value = false
+  }
+}
+
+onMounted(async () => {
   const savedSprint = localStorage.getItem('edata-taken:selected-sprint')
   if (savedSprint && sprints.has(savedSprint)) selectedSprint.value = savedSprint
+  await refreshTasks()
+  refreshInterval = window.setInterval(refreshTasks, 30_000)
+})
+
+onBeforeUnmount(() => {
+  if (refreshInterval) window.clearInterval(refreshInterval)
 })
 
 watch(selectedSprint, sprint => {
@@ -68,7 +90,9 @@ function resetForm() {
   form.title = ''
   form.description = ''
   form.jiraKey = ''
+  form.link = ''
   form.sprint = selectedSprint.value
+  form.status = 'todo'
   errorMessage.value = ''
 }
 
@@ -83,9 +107,29 @@ function editTask(task: Task) {
   form.title = task.title
   form.description = task.description || ''
   form.jiraKey = task.jiraKey || ''
+  form.link = task.link || ''
   form.sprint = task.sprint
+  form.status = task.status
   errorMessage.value = ''
   isModalOpen.value = true
+}
+
+function fillJiraKeyFromLink() {
+  const jiraKey = form.link.match(/\bEP-[A-Z0-9]+\b/i)?.[0]
+  if (jiraKey) form.jiraKey = jiraKey.toUpperCase()
+}
+
+async function copyTaskLink(task: Task) {
+  if (!task.link) return
+  try {
+    await navigator.clipboard.writeText(task.link)
+    copiedTaskId.value = task.id
+    window.setTimeout(() => {
+      if (copiedTaskId.value === task.id) copiedTaskId.value = null
+    }, 2_000)
+  } catch {
+    errorMessage.value = 'Link kopiëren is niet gelukt.'
+  }
 }
 
 function closeModal() {
@@ -112,8 +156,10 @@ async function saveTask() {
     } else {
       await $fetch('/api/tasks', { method: 'POST', body: { ...form } })
     }
-    await refresh()
-    closeModal()
+    await refreshTasks()
+    isModalOpen.value = false
+    editingTask.value = null
+    resetForm()
   } catch (error: any) {
     errorMessage.value = error?.data?.statusMessage || 'Opslaan is niet gelukt. Probeer het opnieuw.'
   } finally {
@@ -125,7 +171,7 @@ async function moveTask(task: Task, status: TaskStatus) {
   if (task.status === status) return
   try {
     await $fetch(`/api/tasks/${task.id}`, { method: 'PATCH', body: { status } })
-    await refresh()
+    await refreshTasks()
   } catch {
     errorMessage.value = 'Verplaatsen is niet gelukt.'
   }
@@ -135,7 +181,7 @@ async function deleteTask(task: Task) {
   if (!window.confirm(`Weet je zeker dat je “${task.title}” wilt verwijderen?`)) return
   try {
     await $fetch(`/api/tasks/${task.id}`, { method: 'DELETE' })
-    await refresh()
+    await refreshTasks()
   } catch {
     errorMessage.value = 'Verwijderen is niet gelukt.'
   }
@@ -187,6 +233,9 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
             <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg>
             <input id="task-search" v-model="search" class="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-gray-400 focus:border-primary-400 focus:ring-3 focus:ring-primary-100 sm:w-64" placeholder="Zoek taken...">
           </label>
+          <button type="button" class="inline-flex size-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition hover:border-primary-200 hover:text-primary-600 disabled:cursor-wait" :disabled="isRefreshing" title="Taken verversen" aria-label="Taken verversen" @click="refreshTasks">
+            <svg class="size-4" :class="isRefreshing ? 'animate-spin' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg>
+          </button>
           <button type="button" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700 focus:outline-none focus:ring-3 focus:ring-primary-200" @click="createTask">
             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
             Nieuwe taak
@@ -243,13 +292,17 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
                   <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M9 6V4h6v2m-7 0 1 14h6l1-14"/></svg>
                 </button>
               </div>
-              <h3 class="font-semibold leading-snug text-gray-800">{{ task.title }}</h3>
+              <h3 class="truncate font-semibold leading-snug text-gray-800" :title="task.title">{{ task.title }}</h3>
               <p v-if="task.description" class="mt-2 line-clamp-2 text-sm leading-relaxed text-gray-500">{{ task.description }}</p>
-              <div class="mt-4 flex items-center justify-between border-t border-gray-100 pt-3" @click.stop>
-                <span class="text-xs text-gray-400">{{ column.name }}</span>
-                <select :value="task.status" class="cursor-pointer rounded border-0 bg-transparent py-0.5 pr-6 text-xs font-medium text-gray-500 outline-none focus:ring-2 focus:ring-primary-200" aria-label="Taakstatus" @change="moveTask(task, ($event.target as HTMLSelectElement).value as TaskStatus)">
-                  <option v-for="statusColumn in columns" :key="statusColumn.id" :value="statusColumn.id">{{ statusColumn.name }}</option>
-                </select>
+              <div v-if="task.link" class="mt-3 flex items-center gap-1.5">
+                <a :href="task.link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-800 hover:underline" @click.stop>
+                  <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 14a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.2 1.2"/><path d="M14 10a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.2-1.2"/></svg>
+                  Open link
+                </a>
+                <button type="button" class="rounded-md p-1 text-gray-400 transition hover:bg-primary-50 hover:text-primary-600" :aria-label="copiedTaskId === task.id ? 'Link gekopieerd' : 'Link kopiëren'" :title="copiedTaskId === task.id ? 'Gekopieerd' : 'Link kopiëren'" @click.stop="copyTaskLink(task)">
+                  <svg v-if="copiedTaskId !== task.id" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg v-else class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg>
+                </button>
               </div>
             </article>
 
@@ -280,10 +333,21 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
             <span class="mb-1.5 block text-sm font-medium text-gray-700">Jira-key</span>
             <input id="task-jira-key" v-model="form.jiraKey" class="h-11 w-full rounded-lg border border-gray-300 px-3 font-mono text-sm uppercase outline-none transition placeholder:font-sans placeholder:normal-case placeholder:text-gray-400 focus:border-primary-500 focus:ring-3 focus:ring-primary-100" placeholder="Bijv. EDATA-123">
           </label>
+          <label for="task-link" class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">Link</span>
+            <input id="task-link" v-model="form.link" type="url" class="h-11 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none transition placeholder:text-gray-400 focus:border-primary-500 focus:ring-3 focus:ring-primary-100" placeholder="https://..." @input="fillJiraKeyFromLink">
+            <span class="mt-1.5 block text-xs text-gray-400">Een EP-code in de link wordt automatisch als Jira-key ingevuld.</span>
+          </label>
           <label for="task-sprint" class="block">
             <span class="mb-1.5 block text-sm font-medium text-gray-700">Sprint</span>
             <select id="task-sprint" v-model="form.sprint" class="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-primary-500 focus:ring-3 focus:ring-primary-100">
               <option v-for="sprint in sprints" :key="sprint" :value="sprint">Sprint {{ sprint }}</option>
+            </select>
+          </label>
+          <label for="task-status" class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">Plaats in</span>
+            <select id="task-status" v-model="form.status" class="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-primary-500 focus:ring-3 focus:ring-primary-100">
+              <option v-for="column in columns" :key="column.id" :value="column.id">{{ column.name }}</option>
             </select>
           </label>
           <label for="task-description" class="block">
@@ -300,5 +364,17 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
         </form>
       </section>
     </dialog>
+
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="translate-y-2 opacity-0"
+      leave-active-class="transition duration-150 ease-in"
+      leave-to-class="translate-y-2 opacity-0"
+    >
+      <p v-if="copiedTaskId" class="fixed bottom-5 right-5 z-60 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-3.5 py-2.5 text-sm font-medium text-white shadow-lg">
+        <svg class="size-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg>
+        Link gekopieerd
+      </p>
+    </Transition>
   </main>
 </template>
