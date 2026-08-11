@@ -31,8 +31,16 @@ const columns: { id: TaskStatus, name: string, hint: string, dot: string, badge:
 ]
 
 const sprints = new Set(Array.from({ length: 15 }, (_, index) => `26-${String(index + 16).padStart(2, '0')}`))
+const route = useRoute()
+const router = useRouter()
+const selectedSprint = computed(() => {
+  const sprint = route.query.s
+  return typeof sprint === 'string' && sprints.has(sprint) ? sprint : '26-16'
+})
 
-const { data: tasks, refresh } = await useAsyncData<Task[]>('tasks', () => $fetch('/api/tasks'), {
+const { data: tasks, refresh } = await useAsyncData<Task[]>('tasks', () => $fetch('/api/tasks', {
+  query: { s: selectedSprint.value },
+}), {
   default: () => [],
 })
 
@@ -42,7 +50,6 @@ const isSaving = ref(false)
 const isRefreshing = ref(false)
 const errorMessage = ref('')
 const search = ref('')
-const selectedSprint = ref('26-16')
 const copiedTaskId = ref<string | null>(null)
 const draggedTaskId = ref<string | null>(null)
 const activeDropColumn = ref<TaskStatus | null>(null)
@@ -52,8 +59,7 @@ let refreshInterval: number | undefined
 const visibleTasks = computed(() => {
   const query = search.value.trim().toLowerCase()
   return tasks.value.filter(task =>
-    task.sprint === selectedSprint.value
-      && (!query || [task.title, task.description, task.jiraKey, task.link].some(value => value?.toLowerCase().includes(query))),
+    !query || [task.title, task.description, task.jiraKey, task.link].some(value => value?.toLowerCase().includes(query)),
   )
 })
 
@@ -68,8 +74,6 @@ async function refreshTasks() {
 }
 
 onMounted(async () => {
-  const savedSprint = localStorage.getItem('edata-taken:selected-sprint')
-  if (savedSprint && sprints.has(savedSprint)) selectedSprint.value = savedSprint
   await refreshTasks()
   refreshInterval = window.setInterval(refreshTasks, 30_000)
 })
@@ -78,8 +82,17 @@ onBeforeUnmount(() => {
   if (refreshInterval) window.clearInterval(refreshInterval)
 })
 
-watch(selectedSprint, sprint => {
-  localStorage.setItem('edata-taken:selected-sprint', sprint)
+async function selectSprint(sprint: string) {
+  if (!sprints.has(sprint) || sprint === selectedSprint.value) return
+  try {
+    await router.replace({ query: { ...route.query, s: sprint } })
+  } catch {
+    errorMessage.value = 'Sprint wijzigen is niet gelukt.'
+  }
+}
+
+watch(() => route.query.s, () => {
+  void refreshTasks()
 })
 
 function tasksForColumn(status: TaskStatus) {
@@ -222,7 +235,7 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
         <div class="flex items-center gap-3">
           <label for="sprint-filter" class="relative block">
             <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400">Sprint</span>
-            <select id="sprint-filter" v-model="selectedSprint" class="h-10 w-36 appearance-none rounded-lg border border-gray-200 bg-white py-0 pl-14 pr-8 text-sm font-semibold text-gray-700 outline-none focus:border-primary-400 focus:ring-3 focus:ring-primary-100">
+            <select id="sprint-filter" :value="selectedSprint" class="h-10 w-36 appearance-none rounded-lg border border-gray-200 bg-white py-0 pl-14 pr-8 text-sm font-semibold text-gray-700 outline-none focus:border-primary-400 focus:ring-3 focus:ring-primary-100" @change="selectSprint(($event.target as HTMLSelectElement).value)">
               <option v-for="sprint in sprints" :key="sprint" :value="sprint">{{ sprint }}</option>
             </select>
             <svg class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
