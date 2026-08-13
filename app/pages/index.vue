@@ -63,6 +63,22 @@ const visibleTasks = computed(() => {
   )
 })
 
+const duplicateJiraKeys = computed(() => {
+  const counts = new Map<string, number>()
+
+  for (const task of tasks.value) {
+    const jiraKey = task.jiraKey?.trim().toLowerCase()
+    if (jiraKey) counts.set(jiraKey, (counts.get(jiraKey) || 0) + 1)
+  }
+
+  return new Set([...counts].filter(([, count]) => count > 1).map(([jiraKey]) => jiraKey))
+})
+
+function hasDuplicateJiraKey(task: Task) {
+  const jiraKey = task.jiraKey?.trim().toLowerCase()
+  return Boolean(jiraKey && duplicateJiraKeys.value.has(jiraKey))
+}
+
 async function refreshTasks() {
   if (isRefreshing.value) return
   isRefreshing.value = true
@@ -222,14 +238,11 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 
 <template>
   <main class="min-h-screen bg-gray-100 max-h-screen overflow-hidden">
-    <div class="mx-auto max-w-[1680px] px-10 py-9">
-      <header class="mb-8 flex items-end justify-between gap-5">
-        <div>
-          <div class="mb-2 flex items-center gap-2 text-sm font-medium text-primary-600">
-            <span class="flex size-6 items-center justify-center rounded-md bg-primary-600 text-xs font-bold text-white">E</span>
-            Edata workspace
-          </div>
-          <h1 class="text-4xl font-semibold tracking-tight text-gray-950">Mijn taken</h1>
+    <div class="mx-auto max-w-[1680px] px-8 py-5">
+      <header class="mb-3 flex items-center justify-between">
+        <div class="flex items-center gap-2 text-sm font-medium text-primary-600">
+          <span class="flex size-6 items-center justify-center rounded-md bg-primary-600 text-xs font-bold text-white">E</span>
+          Edata workspace
         </div>
 
         <div class="flex items-center gap-3">
@@ -266,7 +279,7 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
         <section
           v-for="column in columns"
           :key="column.id"
-          class="min-h-95 rounded-xl border p-3 transition-colors max-h-180 h-full overflow-y-auto"
+          class="min-h-95 rounded-xl border p-3 transition-colors max-h-[calc(100dvh-10rem)] h-full overflow-y-auto"
           :class="activeDropColumn === column.id ? 'border-primary-300 bg-primary-50' : 'border-gray-200 bg-gray-50/70'"
           @dragover.prevent="activeDropColumn = column.id"
           @dragleave="activeDropColumn = null"
@@ -297,7 +310,7 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
               <div class="mb-3 flex items-start justify-between gap-3">
                 <div class="flex flex-wrap gap-1.5">
                   <span v-if="task.jiraKey" class="rounded-md bg-primary-50 px-2 py-1 text-[11px] font-bold tracking-wide text-primary-700">{{ task.jiraKey }}</span>
-                  <span v-else class="px-0.5 text-xs text-gray-300">Geen Jira-key</span>
+                  <span v-if="hasDuplicateJiraKey(task)" class="inline-flex size-5 items-center justify-center rounded-full bg-red-100 text-xs font-bold text-red-600" title="Deze Jira-key komt meerdere keren voor" aria-label="Deze Jira-key komt meerdere keren voor">!</span>
                   <span class="rounded-md bg-gray-100 px-2 py-1 text-[11px] font-semibold tracking-wide text-gray-500">Sprint {{ task.sprint }}</span>
                 </div>
                 <button type="button" class="-mr-1 -mt-1 rounded-md p-1 text-gray-300 opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 focus:opacity-100" title="Taak verwijderen" @click.stop="deleteTask(task)">
