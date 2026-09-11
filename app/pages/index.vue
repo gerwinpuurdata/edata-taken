@@ -319,24 +319,13 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 <template>
   <main class="min-h-screen bg-gray-100 max-h-screen overflow-hidden">
     <div class="mx-auto max-w-[1680px] px-8 py-5">
-      <header class="mb-3 grid grid-cols-2 gap-5">
-        <div
-          class="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs"
-        >
-          <p class="text-gray-500">
-            <span class="font-semibold text-gray-800">{{
-              visibleTasks.length
-            }}</span>
-            taken in sprint {{ selectedSprint }}
-          </p>
-        </div>
-
+      <header class="mb-3">
         <div class="flex w-full items-center justify-end gap-3">
           <label for="sprint-filter" class="relative block">
             <span
-              class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400"
-              >Sprint</span
-            >
+              class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400">
+              Sprint
+            </span>
             <select
               id="sprint-filter"
               :value="selectedSprint"
