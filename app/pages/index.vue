@@ -317,9 +317,9 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 </script>
 
 <template>
-  <main class="min-h-screen bg-gray-100 max-h-screen overflow-hidden">
-    <div class="mx-auto max-w-[1680px] px-8 py-5">
-      <header class="mb-3">
+  <main class="h-dvh overflow-hidden bg-gray-100">
+    <div class="mx-auto flex h-full max-w-[1680px] flex-col px-8 py-5">
+      <header class="mb-3 shrink-0">
         <div class="flex w-full items-center justify-end gap-3">
           <label for="sprint-filter" class="relative block">
             <span
@@ -386,16 +386,16 @@ async function dropOnColumn(event: DragEvent, status: TaskStatus) {
 
       <p
         v-if="errorMessage && !isModalOpen"
-        class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        class="mb-4 shrink-0 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
       >
         {{ errorMessage }}
       </p>
 
-      <section class="grid grid-cols-4 gap-5">
+      <section class="grid min-h-0 flex-1 grid-cols-4 gap-5">
         <section
           v-for="column in columns"
           :key="column.id"
-          class="min-h-95 rounded-xl border p-3 transition-colors max-h-[calc(100dvh-6rem)] h-full overflow-y-auto"
+          class="min-h-0 overflow-y-auto overscroll-contain rounded-xl border p-3 transition-colors"
           :class="
             activeDropColumn === column.id
               ? 'border-primary-300 bg-primary-50'
